@@ -1,0 +1,858 @@
+{
+  "info": {
+    "name": "Cinema Seat Booking (final exam)",
+    "description": "Booking :8001, Lock :8002, Payment :8003. Run the Reset requests, then the folders in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "booking",
+      "value": "http://127.0.0.1:8001"
+    },
+    {
+      "key": "lock",
+      "value": "http://127.0.0.1:8002"
+    },
+    {
+      "key": "payment",
+      "value": "http://127.0.0.1:8003"
+    },
+    {
+      "key": "tokenA",
+      "value": ""
+    },
+    {
+      "key": "tokenB",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Setup",
+      "item": [
+        {
+          "name": "Reset Booking",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{booking}}/reset",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "reset"
+              ]
+            },
+            "description": "All seats AVAILABLE."
+          }
+        },
+        {
+          "name": "Reset Lock",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{lock}}/reset",
+              "host": [
+                "{{lock}}"
+              ],
+              "path": [
+                "reset"
+              ]
+            },
+            "description": "Remove all locks."
+          }
+        },
+        {
+          "name": "Reset Payment",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{payment}}/reset",
+              "host": [
+                "{{payment}}"
+              ],
+              "path": [
+                "reset"
+              ]
+            },
+            "description": "Remove all payments."
+          }
+        },
+        {
+          "name": "Seat map",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{booking}}/seats",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats"
+              ]
+            },
+            "description": "AVAILABLE / LOCKED / BOOKED for every seat."
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Two clients, same seat",
+      "item": [
+        {
+          "name": "1.1 client-A selects A1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/A1/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "A1",
+                "select"
+              ]
+            },
+            "description": "Expected 201 with lease_token (stored as tokenA).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.2 client-B selects A1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/A1/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "A1",
+                "select"
+              ]
+            },
+            "description": "Expected 409 SEAT_LOCKED: the seat is locked by client-A.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-B\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenB', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.3 client-B tries to confirm without a lease",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 409 NO_VALID_LEASE.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-B\",\n  \"seat_id\": \"A1\",\n  \"lease_token\": \"no-lease\",\n  \"idempotency_key\": \"b-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.4 client-A confirms",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 201 CONFIRMED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"A1\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"a-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "1.5 Seat map",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{booking}}/seats",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats"
+              ]
+            },
+            "description": "A1 is BOOKED by client-A."
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Duplicate protection",
+      "item": [
+        {
+          "name": "2.1 client-A selects A3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/A3/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "A3",
+                "select"
+              ]
+            },
+            "description": "Expected 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2.2 client-A confirms (key dup-1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 201 CONFIRMED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"A3\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"dup-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.3 the SAME request again (key dup-1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 200 with idempotent_replay true and the same booking_id. No second charge.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"A3\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"dup-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.4 NEW key, same seat (key dup-2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 409 SEAT_ALREADY_BOOKED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"A3\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"dup-2\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "2.5 Payments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{payment}}/payments",
+              "host": [
+                "{{payment}}"
+              ],
+              "path": [
+                "payments"
+              ]
+            },
+            "description": "charged_count must be 1 (run the three resets first)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Lease expiry",
+      "item": [
+        {
+          "name": "3.1 client-A selects B1 (lease 5 s)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/B1/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "B1",
+                "select"
+              ]
+            },
+            "description": "Expected 201. Now WAIT 6 seconds.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"lease_seconds\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.2 client-B selects B1 (after 6 s)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/B1/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "B1",
+                "select"
+              ]
+            },
+            "description": "Expected 201: the old lease expired by itself.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-B\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenB', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3.3 client-A confirms with the OLD lease",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 409 NO_VALID_LEASE.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"B1\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"late-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3.4 client-B confirms",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 201 CONFIRMED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-B\",\n  \"seat_id\": \"B1\",\n  \"lease_token\": \"{{tokenB}}\",\n  \"idempotency_key\": \"b-2\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Payment declined",
+      "item": [
+        {
+          "name": "4.1 client-A selects B2",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/B2/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "B2",
+                "select"
+              ]
+            },
+            "description": "Expected 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4.2 client-A pays with a declined card",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 402 PAYMENT_DECLINED.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"B2\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"decl-1\",\n  \"card\": \"DECLINED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "4.3 Seat map",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{booking}}/seats",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats"
+              ]
+            },
+            "description": "B2 is AVAILABLE again."
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Payment down (manual)",
+      "item": [
+        {
+          "name": "5.1 client-A selects B3",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/B3/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "B3",
+                "select"
+              ]
+            },
+            "description": "FIRST stop the Payment Service (Ctrl+C in its terminal). Expected 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.2 client-A confirms",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 503 PAYMENT_UNAVAILABLE. The seat is released.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"B3\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"retry-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "5.3 client-A selects B3 again",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/seats/B3/select",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "seats",
+                "B3",
+                "select"
+              ]
+            },
+            "description": "FIRST start the Payment Service again. Expected 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201 || pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('tokenA', pm.response.json().lease_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5.4 retry with the SAME key",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{booking}}/bookings",
+              "host": [
+                "{{booking}}"
+              ],
+              "path": [
+                "bookings"
+              ]
+            },
+            "description": "Expected 201 CONFIRMED, one charge.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"client-A\",\n  \"seat_id\": \"B3\",\n  \"lease_token\": \"{{tokenA}}\",\n  \"idempotency_key\": \"retry-1\",\n  \"card\": \"4242\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
