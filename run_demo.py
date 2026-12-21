@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -19,9 +20,10 @@ PAYMENT = "http://127.0.0.1:8003"
 open(LOG_PATH, "w").close()
 logfile = open(LOG_PATH, "a", buffering=1, encoding="utf-8")
 procs = {}
-tests = []
-cur = {}
-RETRY_KEY = "t8-retry-1" 
+tests = []                    # finished tests (dicts)
+cur = {}                      # the test that is running now
+RETRY_KEY = "t8-retry-1"      # idempotency key used by T8 and again by T9
+payment_really_stopped = {"ok": False}
 
 
 def say(text=""):
@@ -54,7 +56,7 @@ def check(label, ok):
 
 
 def end(actual):
-    time.sleep(0.3)
+    time.sleep(0.3)     
     say(f"Actual: {actual}")
     ok = all(c[1] for c in cur["checks"])
     say(f"RESULT {cur['id']}: {'PASS' if ok else 'FAIL'}")
@@ -76,14 +78,39 @@ def start(name):
                                    stdout=logfile, stderr=subprocess.STDOUT, cwd=HERE)
 
 
+def kill_tree(p):
+    """On Windows a python.exe started from a virtual environment is a launcher that starts the
+    real interpreter as a CHILD process. terminate() would kill only the launcher and the service
+    would keep running. taskkill /T kills the launcher and all its children."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True)
+    else:
+        p.terminate()
+
+
 def stop(name):
     p = procs.get(name)
     if p and p.poll() is None:
-        p.terminate()
+        kill_tree(p)
         try:
             p.wait(timeout=10)
         except subprocess.TimeoutExpired:
             p.kill()
+
+
+def port_open(port):
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def wait_port_closed(port, seconds=8):
+    end_t = time.time() + seconds
+    while time.time() < end_t:
+        if not port_open(port):
+            return True
+        time.sleep(0.2)
+    return False
 
 
 def wait_healthy(base, seconds=15):
@@ -95,7 +122,6 @@ def wait_healthy(base, seconds=15):
         except requests.RequestException:
             time.sleep(0.2)
     return False
-
 
 def api(method, url, **kw):
     r = requests.request(method, url, timeout=30, **kw)
@@ -128,6 +154,7 @@ def reset_all():
 
 
 def run_concurrently(calls):
+    """Run all callables at exactly the same moment (barrier) and return their results."""
     barrier = threading.Barrier(len(calls))
     out = [None] * len(calls)
 
@@ -360,9 +387,17 @@ def t8_payment_down():
     reset_all()
     step("stopping the Payment Service")
     stop("payment")
+    down = wait_port_closed(8003)
+    payment_really_stopped["ok"] = down
+    check("the Payment Service is really stopped (port 8003 is closed)", down)
+    if not down:
+        say("    Something still answers on port 8003 (an old service or a child process). "
+            "Close it, for example: netstat -ano | findstr :8003   then   taskkill /PID <number> /F")
+        end("the Payment Service could not be stopped, so this test could not run")
+        return
     step("client-A selects seat B3 and confirms")
     st, b = select("client-A", "B3")
-    st, b = confirm("client-A", "B3", b["lease_token"], RETRY_KEY)
+    st, b = confirm("client-A", "B3", b.get("lease_token", ""), RETRY_KEY)
     show("client-A", st, b)
     check("503 PAYMENT_UNAVAILABLE", st == 503 and b.get("error") == "PAYMENT_UNAVAILABLE")
     seat = seat_info("B3")
@@ -374,12 +409,16 @@ def t9_recovery():
     begin("T9", "Recovery", "The Payment Service returns and the client retries with the SAME idempotency key",
           "the retry succeeds (201 CONFIRMED) and exactly one payment is charged",
           "FR4, P2, P4")
+    if not payment_really_stopped["ok"]:
+        check("T8 stopped the Payment Service, so the recovery can be tested", False)
+        end("skipped: the Payment Service was not stopped in T8")
+        return
     step("starting the Payment Service again")
     start("payment")
     check("the Payment Service is healthy again", wait_healthy(PAYMENT))
     st, b = select("client-A", "B3")
     step(f"client-A retries with the SAME idempotency_key {RETRY_KEY}")
-    st, b = confirm("client-A", "B3", b["lease_token"], RETRY_KEY)
+    st, b = confirm("client-A", "B3", b.get("lease_token", ""), RETRY_KEY)
     show("client-A", st, b)
     check("the retry succeeds: 201 CONFIRMED", st == 201 and b.get("status") == "CONFIRMED")
     n = payments()["charged_count"]
@@ -387,7 +426,6 @@ def t9_recovery():
     end(f"retry with the same key: {st} {b.get('status')} ({b.get('booking_id')}); payments charged: {n}")
 
 
-# ------------------------------------------------------------------ report
 def cell(text):
     return str(text).replace("|", "/").replace("\n", " ")
 
@@ -436,6 +474,13 @@ def main():
         say("CINEMA SEAT BOOKING - COMBINED LOG OF ALL TESTS")
         say("Services: Booking (8001), Lock (8002, lease locks), Payment (8003). Seats A1-A5, B1-B5, price 2500.")
         say("Mechanisms: lease lock (the lock expires by itself) and duplicate protection (idempotency keys).")
+
+        busy = [f"{n} ({p})" for n, p in (("Booking", 8001), ("Lock", 8002), ("Payment", 8003)) if port_open(p)]
+        if busy:
+            say("ERROR: these ports are already in use: " + ", ".join(busy))
+            say("An old service is still running (for example one started by hand, or left over from an earlier run).")
+            say("Close it, or find and kill it:  netstat -ano | findstr \":8001 :8002 :8003\"   then   taskkill /PID <number> /F")
+            return
 
         step("Starting Lock (8002), Payment (8003) and Booking (8001)")
         start("lock")
